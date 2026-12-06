@@ -173,6 +173,14 @@ def build_maxheroes():
 #     whatever slot was current (the story save loaded earlier, or none, so the player was asked
 #     and picked one), so finishing a challenge overwrote a story save with it. While the
 #     current or the next level is a challenge ("ebon..."), the request is stored as 0.
+#   * NOSV1/NOSV2 (2.1.3): the other two autosaves skip challenges too. 0x68ABA(1) saves from
+#     a save globe (0x1D3F5) and 30 frames after a level starts (0x475EA, counter 0x2C2F3F set
+#     at 0x48A62); 0x68A95 is the "endGame" script native (0x12D83): it flags the end of the game
+#     (0x3F9B1D, 0x2C4889), builds the save record (0x687DB) and saves when a slot is set.
+#     Darkened City Street still overwrote saves through these. Both functions now start with
+#     a jump to a copy of themselves in the header that, while the current or next level is a
+#     challenge, leaves out the record and the save (endGame keeps its two flags, as with no
+#     slot set).
 HDR = 0x00010E00
 SOH_FIELD, SOH_ORIG, SOH_NEW = 0x108, 0xDF0, 0x1000
 REC1 = 0x001DF639
@@ -198,6 +206,11 @@ NEWGAME_ROW = (0x001504B6, bytes.fromhex('6aff'), bytes.fromhex('6a00'))
 # 2.1.1
 AUTOSAVE_REQ = 0x0046A3A8
 NOAS_SITE, NOAS_ORIG = 0x00148E74, bytes.fromhex('a3a8a34600')   # mov [0x46A3A8],eax
+# 2.1.3
+SAVE_RECORD, SAVE_START = 0x000687DB, 0x000683E8
+NOSV1_SITE, NOSV1_ORIG = 0x00068ABA, bytes.fromhex('6a00e81afd')   # push 0 ; call 0x687DB
+NOSV2_SITE, NOSV2_ORIG = 0x00068A95, bytes.fromhex('6a01c6051d')   # push 1 ; mov byte [0x3F9B1D],1
+END_FLAG1, END_FLAG2, SAVE_SLOT = 0x003F9B1D, 0x002C4889, 0x003F9B14
 
 
 def _assemble(base, items):
@@ -284,6 +297,21 @@ def _header_items():
         b'\x81\x3D' + u32(NEXT_LEVEL) + b'ebon', b'\x74\x06',     # cmp [next],'ebon' ; je Z
         b'\xA3' + u32(AUTOSAVE_REQ), b'\xC3',                   # mov [req],eax ; ret
         b'\xC7\x05' + u32(AUTOSAVE_REQ) + u32(0), b'\xC3',       # Z: mov dword [req],0 ; ret
+        ('label', 'NOSV1'),                                  # 0x68ABA(arg): autosave
+        b'\x81\x3D' + u32(CUR_LEVEL) + b'ebon', b'\x0F\x84', ('rel32', 'NS1R'),
+        b'\x81\x3D' + u32(NEXT_LEVEL) + b'ebon', b'\x0F\x84', ('rel32', 'NS1R'),
+        b'\x6A\x00', ('call', SAVE_RECORD), b'\x59',          # push 0 ; call record ; pop ecx
+        b'\x80\x7C\x24\x04\x00', b'\x0F\x84', ('rel32', 'NS1R'),   # cmp byte [esp+4],0 ; je ret
+        ('jmp', SAVE_START),
+        ('label', 'NS1R'), b'\xC3',
+        ('label', 'NOSV2'),                                  # 0x68A95: "endGame" native
+        b'\xC6\x05' + u32(END_FLAG1) + b'\x01', b'\xC6\x05' + u32(END_FLAG2) + b'\x01',
+        b'\x81\x3D' + u32(CUR_LEVEL) + b'ebon', b'\x0F\x84', ('rel32', 'NS2R'),
+        b'\x81\x3D' + u32(NEXT_LEVEL) + b'ebon', b'\x0F\x84', ('rel32', 'NS2R'),
+        b'\x6A\x01', ('call', SAVE_RECORD), b'\x59',          # push 1 ; call record ; pop ecx
+        b'\x83\x3D' + u32(SAVE_SLOT) + b'\xFF', b'\x0F\x84', ('rel32', 'NS2R'),   # slot == -1 ?
+        ('jmp', SAVE_START),
+        ('label', 'NS2R'), b'\xC3',
         ('label', 'NG'),
         NG_COLUMN + b'\x00',
         ('label', 'CSN'), b'charSelNew\x00',
@@ -310,6 +338,8 @@ def build_header():
         (CS_SITE2, CS_ORIG2, call_site(CS_SITE2, HDR_LABELS['PUSHCS'])),
         (TID_SITE, TID_ORIG, call_site(TID_SITE, HDR_LABELS['SELTID'])),
         (NOAS_SITE, NOAS_ORIG, call_site(NOAS_SITE, HDR_LABELS['NOAS'])),
+        (NOSV1_SITE, NOSV1_ORIG, jmp_site(NOSV1_SITE, HDR_LABELS['NOSV1'])),
+        (NOSV2_SITE, NOSV2_ORIG, jmp_site(NOSV2_SITE, HDR_LABELS['NOSV2'])),
     ]
 
 

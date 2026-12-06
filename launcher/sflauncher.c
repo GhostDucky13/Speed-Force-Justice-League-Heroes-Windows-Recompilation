@@ -13,9 +13,10 @@
 #include <shellapi.h>
 #include <winhttp.h>
 #include <wctype.h>
+#include "../toolkit/include/sf_hwcaps.h"   /* which upscalers and scales this card runs */
 
 #ifndef SF_VERSION
-#define SF_VERSION "3.0.2"
+#define SF_VERSION "3.0.3"
 #endif
 #ifndef SF_GITHUB_REPO
 #define SF_GITHUB_REPO "GhostDucky13/Speed-Force-Justice-League-Heroes-Windows-Recompilation"
@@ -210,11 +211,11 @@ static const wchar_t *const k_names[] = {
     L"Resolution scale", L"Output resolution", L"Display", L"Speed Force", L"Upscaler",
     L"Anti-aliasing", L"Texture filtering", L"Button icons", L"FPS counter"};
 static const wchar_t *const k_desc[] = {
-    L"The game is drawn at 720p times this, then scaled to your screen.",
+    L"The game is drawn at 720p times this, then scaled to your screen (up to what the card's video memory holds).",
     L"The resolution of the picture sent to your screen.",
     L"Fullscreen or a window (F11 switches in game).",
     L"Frame generation: new frames between the game's own, up to your monitor's rate.",
-    L"DLSS, FSR or XeSS when the resolution scale is below your screen size.",
+    L"DLSS, FSR or XeSS when the resolution scale is below your screen size (only those this PC's graphics card runs).",
     L"Smooths jagged edges.",
     L"Sharper textures at an angle.",
     L"The button prompts shown in game.",
@@ -349,6 +350,31 @@ static void on_update(int kind, wchar_t *tag)
     InvalidateRect(ui.wnd, NULL, FALSE);
 }
 
+static int count_choices(size_t i);
+/* Values this PC's graphics card cannot run are skipped (sf_hwcaps.h); the
+ * game checks the same at start for a value set elsewhere. */
+static sf_hw g_hw;
+static int choice_ok(size_t i, int k)
+{
+    const char *why;
+    if (g_choices[i].ctl == ID_UPS)
+        return sf_hw_upscaler_ok(&g_hw, g_choices[i].vals[k], &why);
+    if (g_choices[i].ctl == ID_SCALE)
+        return atoi(g_choices[i].vals[k]) <= sf_hw_max_scale(&g_hw);
+    return 1;
+}
+
+static int next_ok(size_t i, int from, int step)
+{
+    int n = count_choices(i), k = from, t;
+    for (t = 0; t < n; t++) {
+        k = (k + step + n) % n;
+        if (choice_ok(i, k))
+            return k;
+    }
+    return from;
+}
+
 static void settings_load(void)
 {
     size_t i;
@@ -362,6 +388,8 @@ static void settings_load(void)
         for (k = 0; c->vals[k]; k++)
             if (!_stricmp(c->vals[k], v))
                 sel = k;
+        if (!choice_ok(i, sel))             /* shown as what the game will use */
+            sel = c->ctl == ID_SCALE ? sf_hw_max_scale(&g_hw) - 1 : 0;
         L.sel[i] = sel;
     }
     L.volume = cfg_get("audio.volume", v, sizeof v) ? atoi(v) : 100;
@@ -386,6 +414,7 @@ static int count_choices(size_t i)
     while (g_choices[i].vals[n]) n++;
     return n;
 }
+
 
 static void scan_saves(void)
 {
@@ -892,11 +921,12 @@ static void command(int id)
     } else if (id >= SEL_PREV && id < SEL_PREV + (int)NCHOICES) {
         size_t i = (size_t)(id - SEL_PREV);
         int n = count_choices(i);
-        L.sel[i] = (L.sel[i] + n - 1) % n;
+        (void)n;
+        L.sel[i] = next_ok(i, L.sel[i], -1);
         settings_save();
     } else if (id >= SEL_BASE && id < SEL_BASE + (int)NCHOICES) {
         size_t i = (size_t)(id - SEL_BASE);
-        L.sel[i] = (L.sel[i] + 1) % count_choices(i);
+        L.sel[i] = next_ok(i, L.sel[i], 1);
         settings_save();
     } else {
         switch (id) {
@@ -922,6 +952,8 @@ static void command(int id)
                 int k;
                 for (k = 0; g_choices[i].vals[k]; k++)
                     if (!strcmp(g_choices[i].vals[k], g_choices[i].def)) L.sel[i] = k;
+                if (!choice_ok(i, L.sel[i]))
+                    L.sel[i] = g_choices[i].ctl == ID_SCALE ? sf_hw_max_scale(&g_hw) - 1 : 0;
             }
             L.volume = 100;
             settings_save();
@@ -1063,6 +1095,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
     ShowWindow(L.e_port, SW_HIDE);
     ShowWindow(L.e_addr, SW_HIDE);
     online_load();
+    sf_hw_probe(&g_hw);
     settings_load();
     scan_saves();
     SetTimer(ui.wnd, 1, 50, NULL);

@@ -8780,8 +8780,13 @@ static int up_present(RenderTarget *rt)
         s_state_gen++;
         s_sc_init = 0;
     }
-    if (!s_up_ok)
+    if (!s_up_ok) {
+        /* not available (card, driver or sizes): an unjittered frame, as with
+         * the upscaler off; jittered frames without it would shake */
+        s_up_jitter_on = 0;
+        s_up_jx = s_up_jy = 0.0f;
         return 0;
+    }
     s_up_jitter_on = 1;
     /* the depth half, as R32_FLOAT */
     {

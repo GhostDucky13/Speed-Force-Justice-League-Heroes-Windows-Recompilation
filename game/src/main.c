@@ -66,6 +66,10 @@
 #include "enhance.h"
 #include "enhance_cfg.h"
 #include "enhance_menu.h"
+#ifdef _WIN32
+#include "sf_hwcaps.h"           /* what the card can run: upscalers, render scale */
+#include "kernel/nv2a_backend_common.h"   /* nv2a_host_opts: render.scale */
+#endif
 #include <stdlib.h>
 #endif
 
@@ -255,6 +259,24 @@ static void print_guest_context(void *pc)
 
     if (host_symbol_for(pc, name, sizeof(name)))
         crash_printf("  in %s\n", name);
+    else {
+        /* A player's build has no symbols: name the guest function from the dispatch
+         * table, and give the address inside the program, which is the same on every
+         * PC that built this version (the load address is not). */
+        extern uint32_t recomp_guest_func_at(const void *pc, uintptr_t *host_start);
+        uintptr_t start = 0;
+        uint32_t va = recomp_guest_func_at(pc, &start);
+        if (va)
+            crash_printf("  in sub_%08X+0x%llX (guest function, from the dispatch table)\n",
+                         va, (unsigned long long)((uintptr_t)pc - start));
+    }
+#if defined(_WIN32)
+    {
+        HMODULE m = GetModuleHandleA(NULL);
+        crash_printf("  host: SpeedForce.exe+0x%llX\n",
+                     (unsigned long long)((uintptr_t)pc - (uintptr_t)m));
+    }
+#endif
 
     if (g_xbox_mem_offset && g_esp) {
         const uint32_t *sp =
@@ -410,9 +432,16 @@ static LONG CALLBACK veh_handler(PEXCEPTION_POINTERS ep)
         {
             uintptr_t *sp = (uintptr_t *)ep->ContextRecord->Rsp;
             fprintf(stderr, "  Native stack (first 8 return addrs):\n");
+            /* Return addresses inside this program, wherever Windows loaded it (the
+             * fixed 0x140000000 range this used to test is only the preferred base). */
+            uintptr_t lo = (uintptr_t)GetModuleHandleA(NULL);
+            uintptr_t hi = lo + 0x10000000u;
             for (int i = 0; i < 64 && sp[i]; i++) {
-                if (sp[i] >= 0x140000000ULL && sp[i] < 0x150000000ULL) {
-                    fprintf(stderr, "    [%d] 0x%llX\n", i, (unsigned long long)sp[i]);
+                if (sp[i] >= lo && sp[i] < hi) {
+                    extern uint32_t recomp_guest_func_at(const void *pc, uintptr_t *host_start);
+                    fprintf(stderr, "    [%d] SpeedForce.exe+0x%llX (sub_%08X)\n", i,
+                            (unsigned long long)(sp[i] - lo),
+                            recomp_guest_func_at((const void *)sp[i], NULL));
                 }
             }
         }
@@ -1007,10 +1036,15 @@ static const char *const k_jlh_fr_lbls[] = {
     "Off (60, original)", "120", "144", "240", "Match monitor", NULL
 };
 
-static const char *const k_jlh_up_vals[] = { "off", "dlss", "fsr", "xess", NULL };
-static const char *const k_jlh_up_lbls[] = {
+/* Not const: host_enhance_init leaves out the upscalers this PC's card cannot
+ * run, so the F10 menu never offers them (sf_hwcaps.h). */
+static const char *k_jlh_up_vals[] = { "off", "dlss", "fsr", "xess", NULL };
+static const char *k_jlh_up_lbls[] = {
     "Off", "NVIDIA DLSS", "AMD FSR", "Intel XeSS", NULL
 };
+#ifdef _WIN32
+static sf_hw g_jlh_hw;
+#endif
 
 static const char *const k_jlh_out_vals[] = { "native", "1080", "1440", "2160", NULL };
 static const char *const k_jlh_out_lbls[] = {
@@ -1067,6 +1101,21 @@ static void host_enhance_init(void)
     enhance_cfg_set_code_default("textures.pack", "jlh_icons.pack");
     enhance_cfg_set_code_default("overlay.ui_scale", "1.25");
     enhance_cfg_set_code_default("menu.enabled", "true");
+#ifdef _WIN32
+    sf_hw_probe(&g_jlh_hw);
+    {
+        size_t r = 1, w = 1;
+        const char *why;
+        for (; k_jlh_up_vals[r]; r++)
+            if (sf_hw_upscaler_ok(&g_jlh_hw, k_jlh_up_vals[r], &why)) {
+                k_jlh_up_vals[w] = k_jlh_up_vals[r];
+                k_jlh_up_lbls[w] = k_jlh_up_lbls[r];
+                w++;
+            }
+        k_jlh_up_vals[w] = NULL;
+        k_jlh_up_lbls[w] = NULL;
+    }
+#endif
     enhance_cfg_set_code_default("overlay.menu_size", "expanded");
     enhance_cfg_set_code_default("overlay.menu_hints", "off");
     for (size_t i = 0; i < sizeof k_jlh_items / sizeof k_jlh_items[0]; i++)
@@ -1088,8 +1137,33 @@ static void host_enhance_init(void)
         }
     }
     {
-        /* upscale.mode -> the D3D11 backend's upscaler (JLH_UPSCALER) */
+        /* upscale.mode -> the D3D11 backend's upscaler (JLH_UPSCALER), if this
+         * PC's card can run it (sf_hwcaps.h); render.scale kept within what its
+         * video memory holds. A config value the card cannot run is left in
+         * the file (another card may) and ignored here, with the reason. */
         const char *um = enhance_cfg_string("upscale.mode", "off");
+#ifdef _WIN32
+        sf_hw hw = g_jlh_hw;
+        const char *why = "";
+        if (hw.probed)
+            fprintf(stderr, "[JLH] graphics card: %ls (vendor 0x%04X), %llu MB video memory, "
+                    "D3D12 shader model %s%d.%d\n", hw.name, hw.vendor, hw.vram >> 20,
+                    hw.sm ? "" : "none ", hw.sm >> 4, hw.sm & 15);
+        if (um && strcmp(um, "off") && !sf_hw_upscaler_ok(&hw, um, &why)) {
+            fprintf(stderr, "[JLH] upscaler: %s; %s is off on this PC\n", why, um);
+            um = "off";
+        }
+        {
+            struct nv2a_host_opts o = *nv2a_host_opts();
+            int mx = sf_hw_max_scale(&hw);
+            if (!getenv("RECOMP_RENDER_SCALE") && (int)o.render_scale > mx) {
+                fprintf(stderr, "[JLH] render scale %ux is more than this card's %llu MB of video "
+                        "memory holds; using %dx\n", o.render_scale, hw.vram >> 20, mx);
+                o.render_scale = (unsigned)mx;
+                nv2a_host_opts_set(&o);
+            }
+        }
+#endif
         if (!getenv("JLH_UPSCALER") && um && strcmp(um, "off")) {
 #ifdef _WIN32
             _putenv_s("JLH_UPSCALER", um);
@@ -1200,7 +1274,7 @@ static void jlh_installed_defaults(void)
  * So before the kernel starts: turn that mode on, connect, check that the
  * other side has the same Speed Force version and game files, and give the
  * joiner the host's saves and language. */
-#define JLH_NETPLAY_VERSION "Speed Force 3.0.2 netplay 1"
+#define JLH_NETPLAY_VERSION "Speed Force 3.0.3 netplay 1"
 
 static uint64_t fnv(uint64_t h, const void *p, size_t n)
 {

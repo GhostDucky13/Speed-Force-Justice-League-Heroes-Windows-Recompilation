@@ -133,7 +133,11 @@ def build(xdir, pdir, out, sd=False):
         if sd:
             C.SCALES = (S.TEX_SCALE,)
         else:
-            C.SCALES = (2.0, 1.5, 1.25, 1.0)
+            # Speed Force 2.1.3: the PSP's own texture sizes. Sharpened (up to 2x), these
+            # levels load bigger texture groups around the player than the game streams
+            # safely: after a few minutes near a cell edge it released textures twice, the
+            # ground turned black (Mars Lower Caves) and the game crashed (issue #6).
+            C.SCALES = (1.0,)
             C.LEVEL_BUDGET = 100.0
         xenv = os.path.join(tmp, 'xenv')
         os.makedirs(xenv)
