@@ -19,7 +19,7 @@
 #include <uxtheme.h>
 #include <stdint.h>
 
-#define SF_VERSION_W L"2.1.2"
+#define SF_VERSION_W L"2.1.3"
 #define NEED_GB 14
 #define WM_APP_LINE (WM_APP + 1)
 #define WM_APP_DONE (WM_APP + 2)

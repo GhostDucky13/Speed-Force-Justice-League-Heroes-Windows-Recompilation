@@ -1,5 +1,30 @@
 # Changelog
 
+## 2.1.3
+- Fixed: Challenge Missions could still overwrite a story save (reported on Reddit for Darkened
+  City Street). 2.1.1 stopped the level-change autosave, but the game has two more: the one a
+  save globe or a level start triggers, and the one in the "endGame" script command at the end
+  of a mission. Both now skip Challenge Missions, so a challenge never writes a save.
+- Settings now follow what the graphics card can run. DLSS is offered only on NVIDIA RTX
+  cards, FSR and XeSS only on Direct3D 12 cards that support them, and Resolution scale only up
+  to what the card's video memory holds (4x from 5.5 GB, 3x from 2.5 GB). The launcher leaves
+  the others out, the F10 menu leaves out the upscalers the card cannot run, and at start the
+  game turns off or lowers any value from the config file that the card cannot run, saying why
+  in SpeedForce.log.
+- Fixed: when an upscaler could not start (for example DLSS on a card without it), the picture
+  kept the upscaler's slight frame-to-frame shake.
+- Fixed: ground turning black and a crash in the levels brought over from the PSP version
+  (GitHub issue #6, and Mars Lower Caves at the end of the level). Their textures were
+  sharpened up to 2x, which made the texture groups the game streams around the player bigger
+  than it handles: after a few minutes near the edge of an area it released textures twice,
+  the ground turned black and the game could crash. These levels now use the PSP's own texture
+  sizes (Mars Lower Caves, S.T.A.R. Labs Sub Level, Fortress Perimeter and the four bonus
+  challenges).
+- Crash reports in SpeedForce.log now name the game function and the place in SpeedForce.exe
+  where the crash happened, so a report can be traced without the build's symbols.
+- Rebuild to get the fixes: run the new setup (Windows) or the new AppImage (Linux) over your
+  install; your saves and settings are kept.
+
 ## 2.1.2
 - Fixed: missing visual effects (reported on GitHub and Reddit), such as Superman's freeze
   breath (only its sound played) and the shadow under him. Effects the game draws

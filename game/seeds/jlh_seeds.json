@@ -54,5 +54,13 @@
  {
   "start": "0x00010F32",
   "note": "seed"
+ },
+ {
+  "start": "0x00010F5B",
+  "note": "seed"
+ },
+ {
+  "start": "0x00010F94",
+  "note": "seed"
  }
 ]

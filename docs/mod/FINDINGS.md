@@ -319,3 +319,10 @@ User test: game runs, 13 filled slots (three Green Lanterns = IDs 0-12).
 - Challenges start with CMD_WARP2LEVEL and keep whatever slot is current: a loaded story save was autosaved over, and with no slot the player was asked for one.
 - NOAS (header 0x10F32, called from 0x148E74): if the current (0x2C44D9) or next (0x2C44D0) level name starts with "ebon", store 0 instead. Seed 0x00010F32 added to jlh_seeds.json.
 - Runtime (toolkit kernel_file.c): before an overwrite/write open or delete of a save file, the file is copied to <user-data root>\backup\<path>.<NNNN>.bak (one copy per file per 10 s).
+
+## Stage 25 — the other two autosaves (2.1.3 / 3.0.3)
+- Story saves start only at 0x683E8 (schedules the save task 0x68204), reached by tail jumps from two functions: 0x68ABA(arg) (record 0x687DB(0), then save if arg) and 0x68A95 (sets 0x3F9B1D and 0x2C4889, record 0x687DB(1), save if slot 0x3F9B14 != -1).
+- 0x68ABA callers: 0x148F0B (level start, the autosave request that NOAS zeroes), 0x1D3F5 (save globe object, gen_sav_globe.anm) and 0x475EA (counter 0x2C2F3F, 30 frames, set at 0x48A62 after a level start when no deathTask runs). 0x68A95 is the AMX native "endGame" (0x12D83; native table near 0x1DA17C: name, function pairs).
+- patch_unlock NOSV1/NOSV2 (header 0x10F5B / 0x10F94, cave now 0x1DD bytes, both seeded): each function starts with a jump to a copy of itself that returns at once (endGame: after its two flags) while the current or next level is "ebon...". The record 0x687DB is skipped too, since it writes the in-memory slot table.
+- Test: Swarm with a story save in slot 0, to "Time's up" and back to the menu: slot.bin unchanged (a later New Game in the same run wrote it, as it should).
+

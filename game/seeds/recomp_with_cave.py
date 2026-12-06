@@ -12,10 +12,10 @@ _orig = cfg.configure_from_xbe
 def _with_cave(xbe_path):
     _orig(xbe_path)
     secs = [s for s in cfg._SECTIONS if s.name != "HDRCAVE"]
-    secs.append(cfg.Section(name="HDRCAVE", va=0x10E00, va_size=0x15B,
-                            raw_addr=0xE00, raw_size=0x15B, is_code=True))
+    secs.append(cfg.Section(name="HDRCAVE", va=0x10E00, va_size=0x1DD,
+                            raw_addr=0xE00, raw_size=0x1DD, is_code=True))
     cfg._install(secs, cfg.ENTRY_POINT, cfg.KERNEL_THUNK_ADDR, xbe_path)
-    print("recomp_with_cave: HDRCAVE 0x00010E00+0x15B added to the layout", flush=True)
+    print("recomp_with_cave: HDRCAVE 0x00010E00+0x1DD added to the layout", flush=True)
 
 cfg.configure_from_xbe = _with_cave
 sys.argv = ["tools.recomp"] + sys.argv[1:]
